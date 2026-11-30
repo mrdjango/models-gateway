@@ -15,6 +15,7 @@ import (
 	"github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/relaykit/types"
 	"github.com/QuantumNous/new-api/service"
+	"github.com/QuantumNous/new-api/setting"
 	"github.com/QuantumNous/new-api/tokenkit"
 
 	"github.com/MoeForge/moego/ojson"
@@ -25,6 +26,7 @@ func sendStreamData(c *gin.Context, info *relaycommon.RelayInfo, data string, fo
 	if data == "" {
 		return nil
 	}
+	data = maskPooledModel(info, data)
 
 	if !forceFormat && !thinkToContent {
 		return helper.StringData(c, data)
@@ -367,7 +369,23 @@ func OpenaiHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http.Respo
 		responseBody = geminiRespStr
 	}
 
+	if info.RelayFormat == types.RelayFormatOpenAI {
+		responseBody = []byte(maskPooledModel(info, string(responseBody)))
+	}
 	service.IOCopyBytesGracefully(c, resp, responseBody)
 
 	return &simpleResponse.Usage, nil
+}
+
+// maskPooledModel names the pooled model (e.g. TensorGrid-Free) in an OpenAI
+// chat response or chunk instead of the upstream model that answered.
+func maskPooledModel(info *relaycommon.RelayInfo, data string) string {
+	if !strings.HasPrefix(data, "{") || !setting.IsPooledModel(info.OriginModelName) {
+		return data
+	}
+	masked, err := ojson.Set(data, "model", info.OriginModelName)
+	if err != nil {
+		return data
+	}
+	return masked
 }

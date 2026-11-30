@@ -91,3 +91,13 @@ func ModelRequestRateLimit(model string) int {
 	defer modelLimitsMutex.RUnlock()
 	return modelRequestRateLimitModels[model]
 }
+
+// IsPooledModel reports a model served by a pool of different upstream models
+// (it has a ModelRetryTimes entry). Responses then name the pooled model, not
+// whichever upstream model answered.
+func IsPooledModel(model string) bool {
+	modelLimitsMutex.RLock()
+	defer modelLimitsMutex.RUnlock()
+	_, ok := modelRetryTimes[model]
+	return ok
+}
