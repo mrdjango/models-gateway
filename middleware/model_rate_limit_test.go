@@ -197,3 +197,40 @@ func TestModelRateLimitCountsConfiguredGroupsSeparately(t *testing.T) {
 		})
 	}
 }
+
+func TestModelNameRateLimitCapsOnlyListedModelPerUser(t *testing.T) {
+	require.NoError(t, i18n.Init())
+	require.NoError(t, setting.UpdateModelRequestRateLimitModelsByJSONString(`{"TensorGrid-Free": 2}`))
+	t.Cleanup(func() { require.NoError(t, setting.UpdateModelRequestRateLimitModelsByJSONString(`{}`)) })
+	// Memory backend only: limiter.New keeps the first Redis client it sees for the
+	// whole process, so a second miniredis test would hit a closed server.
+	previousRedisEnabled := common.RedisEnabled
+	common.RedisEnabled = false
+	t.Cleanup(func() { common.RedisEnabled = previousRedisEnabled })
+	user := 7300000 + int(modelRateLimitTestUsers.Add(1))
+	router := gin.New()
+	router.GET("/:user/:model", func(c *gin.Context) {
+		id, _ := strconv.Atoi(c.Param("user"))
+		c.Set("id", id)
+		c.Set("original_model", c.Param("model"))
+	}, ModelNameRateLimit(), func(c *gin.Context) { c.Status(http.StatusOK) })
+	free := fmt.Sprintf("/%d/TensorGrid-Free", user)
+	assert.Equal(t, http.StatusOK, performRateLimitRequest(router, free, "127.0.0.1:1000").Code)
+	assert.Equal(t, http.StatusOK, performRateLimitRequest(router, free, "127.0.0.1:1000").Code)
+	assert.Equal(t, http.StatusTooManyRequests, performRateLimitRequest(router, free, "127.0.0.1:1000").Code)
+	for range 3 {
+		assert.Equal(t, http.StatusOK, performRateLimitRequest(router, fmt.Sprintf("/%d/gpt-paid", user), "127.0.0.1:1000").Code)
+	}
+	assert.Equal(t, http.StatusOK, performRateLimitRequest(router, fmt.Sprintf("/%d/TensorGrid-Free", user+1000), "127.0.0.1:1000").Code)
+}
+
+func TestRetryTimesForModelOverridesGlobal(t *testing.T) {
+	previous := common.RetryTimes
+	common.RetryTimes = 1
+	t.Cleanup(func() { common.RetryTimes = previous; _ = setting.UpdateModelRetryTimesByJSONString(`{}`) })
+	require.NoError(t, setting.UpdateModelRetryTimesByJSONString(`{"TensorGrid-Free": 12}`))
+	assert.Equal(t, 12, setting.RetryTimesForModel("TensorGrid-Free"))
+	assert.Equal(t, 1, setting.RetryTimesForModel("gpt-paid"))
+	assert.Error(t, setting.CheckModelIntMap(`{"TensorGrid-Free": -1}`))
+	assert.Error(t, setting.CheckModelIntMap(`not json`))
+}

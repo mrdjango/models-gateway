@@ -229,3 +229,43 @@ func rateLimitCapacity(count int, durationSeconds int64) int64 {
 	}
 	return c * durationSeconds
 }
+
+// ModelNameRateLimit caps requests per user per minute for models listed in
+// ModelRequestRateLimitModels (TensorGrid). It runs after Distribute, which
+// resolves the model name, and counts every attempt, not only successes.
+func ModelNameRateLimit() func(c *gin.Context) {
+	return func(c *gin.Context) {
+		modelName := c.GetString("original_model")
+		maxCount := setting.ModelRequestRateLimit(modelName)
+		if maxCount == 0 {
+			c.Next()
+			return
+		}
+		const duration int64 = 60
+		key := fmt.Sprintf("rateLimit:model:%d:%s", c.GetInt("id"), modelName)
+		allowed := true
+		if common.RedisEnabled {
+			var err error
+			allowed, err = limiter.New(c.Request.Context(), common.RDB).Allow(
+				c.Request.Context(),
+				key,
+				limiter.WithCapacity(rateLimitCapacity(maxCount, duration)),
+				limiter.WithRate(int64(maxCount)),
+				limiter.WithRequested(duration),
+			)
+			if err != nil {
+				fmt.Println(common.LogText("failed to check the model request limit: %s", err.Error()))
+				abortWithOpenAiMessage(c, http.StatusInternalServerError, "rate_limit_check_failed")
+				return
+			}
+		} else {
+			inMemoryRateLimiter.Init(time.Duration(setting.ModelRequestRateLimitDurationMinutes) * time.Minute)
+			allowed = inMemoryRateLimiter.Request(key, maxCount, duration)
+		}
+		if !allowed {
+			abortWithOpenAiMessage(c, http.StatusTooManyRequests, i18n.T(c, i18n.MsgRateLimitTotalReached, map[string]any{"Minutes": 1, "Max": maxCount}))
+			return
+		}
+		c.Next()
+	}
+}
