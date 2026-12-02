@@ -214,6 +214,7 @@ func (e *NewAPIError) ToOpenAIError(upstreamURLs ...string) OpenAIError {
 	if result.Message == "" {
 		result.Message = string(e.errorType)
 	}
+	result.Message = TensorGridUserFacingMessage(result.Message, e.StatusCode, e.errorCode)
 	return result
 }
 
@@ -244,6 +245,7 @@ func (e *NewAPIError) ToClaudeError(upstreamURLs ...string) ClaudeError {
 	if result.Message == "" {
 		result.Message = string(e.errorType)
 	}
+	result.Message = TensorGridUserFacingMessage(result.Message, e.StatusCode, e.errorCode)
 	return result
 }
 
