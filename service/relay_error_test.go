@@ -187,7 +187,9 @@ func TestUpstreamAddressesMaskOnlyConfiguredAddresses(t *testing.T) {
 			common.SetContextKey(c, constant.ContextKeyUpstreamRequestOrigin, tc.origin)
 			apiErr := types.NewErrorWithStatusCode(errors.New(tc.message), types.ErrorCodeBadResponseStatusCode, http.StatusBadGateway)
 
-			assert.Equal(t, tc.want, apiErr.ToOpenAIError(common.UpstreamAddresses(c)...).Message)
+			// TensorGrid fork: responses are also scrubbed of provider names and links.
+			want := types.TensorGridUserFacingMessage(tc.want, apiErr.StatusCode, apiErr.GetErrorCode())
+			assert.Equal(t, want, apiErr.ToOpenAIError(common.UpstreamAddresses(c)...).Message)
 		})
 	}
 }
