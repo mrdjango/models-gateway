@@ -100,6 +100,12 @@ func CountRequestToken(c *gin.Context, meta *types.TokenCountMeta, info *relayco
 			}
 			return common.QuotaRound(math.Ceil(duration) / 60.0 * 1000), nil
 		}
+		// TENSORGRID: audio behind a URL cannot be measured before the upstream
+		// fetches it, so reserve its 300-minute maximum; settlement uses the real length.
+		if isAudioReq && audioReq.AudioURL != "" && audioReq.InputAudio == nil &&
+			common.GetContextKeyInt(c, constant.ContextKeyChannelType) == constant.ChannelTypeSoniox {
+			return 300 * 1000, nil
+		}
 		multiForm, err := common.ParseMultipartFormReusable(c)
 		if err != nil {
 			return 0, &AudioInputError{Err: fmt.Errorf("error parsing multipart form: %v", err)}

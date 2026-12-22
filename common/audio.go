@@ -143,6 +143,23 @@ func getFLACDuration(r io.Reader) (float64, error) {
 	}
 	defer stream.Close()
 
+	// TENSORGRID: a FLAC written to a stream leaves NSamples 0; count the frames.
+	// shortcut: the library logs a line per frame at 24 kHz, parse headers here if FLAC speech gets popular
+	if stream.Info.NSamples == 0 {
+		var samples uint64
+		for {
+			frame, err := stream.ParseNext()
+			if err == io.EOF {
+				break
+			}
+			if err != nil {
+				return 0, errors.Wrap(err, "failed to read flac frame")
+			}
+			samples += uint64(frame.BlockSize)
+		}
+		return float64(samples) / float64(stream.Info.SampleRate), nil
+	}
+
 	// 时长 = 总采样数 / 采样率
 	duration := float64(stream.Info.NSamples) / float64(stream.Info.SampleRate)
 	return duration, nil
@@ -154,6 +171,16 @@ func getM4ADuration(r io.ReadSeeker) (float64, error) {
 	info, err := mp4.Probe(r)
 	if err != nil {
 		return 0, errors.Wrap(err, "failed to probe m4a/mp4 file")
+	}
+	// TENSORGRID: a fragmented file leaves mvhd at 0; add up the first track's fragments.
+	if info.Duration == 0 && len(info.Tracks) > 0 && info.Tracks[0].Timescale > 0 {
+		var total float64
+		for _, segment := range info.Segments {
+			if segment.TrackID == info.Tracks[0].TrackID {
+				total += float64(segment.Duration)
+			}
+		}
+		return total / float64(info.Tracks[0].Timescale), nil
 	}
 	// 时长 = Duration / Timescale
 	return float64(info.Duration) / float64(info.Timescale), nil

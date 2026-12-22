@@ -26,7 +26,7 @@ var tensorgridProviderNames = []string{
 	"Moonshot", "Zhipu", "BigModel", "Alibaba", "Alibaba Cloud", "Aliyun", "DashScope", "Bailian",
 	"Volcengine", "Volcano Engine", "ByteDance", "Baidu", "Qianfan", "Tencent", "MiniMax", "Kuaishou", "Kling",
 	"SiliconFlow", "Cerebras", "SambaNova", "Hugging Face", "HuggingFace", "Together AI", "Fireworks AI",
-	"Perplexity AI", "Cloudflare", "Workers AI", "ElevenLabs", "Suno", "Ideogram", "Black Forest Labs", "fal.ai",
+	"Perplexity AI", "Cloudflare", "Workers AI", "ElevenLabs", "Soniox", "Suno", "Ideogram", "Black Forest Labs", "fal.ai",
 	"Jina", "Ollama", "Coze", "Dify",
 	"APIMart", "LinkAPI", "iCreat", "Nodexi", "CLIProxyAPI", "CLIProxy", "cli-proxy-api", "agent-cli-to-api",
 }

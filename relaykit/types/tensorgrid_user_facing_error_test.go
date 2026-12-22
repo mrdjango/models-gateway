@@ -28,6 +28,12 @@ func TestTensorGridUserFacingMessage(t *testing.T) {
 			want:    "Provider API error: provider deployment overloaded",
 		},
 		{
+			name:    "speech provider",
+			message: "soniox file upload failed",
+			status:  500,
+			want:    "Provider file upload failed",
+		},
+		{
 			name:    "adjacent names collapse",
 			message: "Google Vertex AI rejected the request",
 			status:  400,
