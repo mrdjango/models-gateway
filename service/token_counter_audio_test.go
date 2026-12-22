@@ -225,6 +225,21 @@ func TestEstimateRequestTokenInlineAudioAppliesToSoniox(t *testing.T) {
 	assert.Equal(t, 1000, tokens)
 }
 
+// A URL cannot be measured up front, so its longest possible length is reserved.
+// Channels that cannot fetch URLs must refuse it rather than run it unpriced.
+func TestEstimateRequestTokenAudioURLReservesTheMaximum(t *testing.T) {
+	info := &relaycommon.RelayInfo{
+		RelayMode: constant2.RelayModeAudioTranscription,
+		Request:   &dto.AudioRequest{Model: "stt-async-v6", AudioURL: "https://example.com/a.mp3"},
+	}
+	tokens, err := EstimateRequestToken(newInlineAudioContext(t, constant.ChannelTypeSoniox), &types.TokenCountMeta{}, info)
+	require.NoError(t, err)
+	assert.Equal(t, 300_000, tokens)
+
+	_, err = EstimateRequestToken(newInlineAudioContext(t, constant.ChannelTypeOpenRouter), &types.TokenCountMeta{}, info)
+	require.Error(t, err)
+}
+
 // Bad audio input is the client's mistake: it must surface as an AudioInputError
 // (answered with 400) while keeping its message and underlying sentinel.
 func TestEstimateRequestTokenAudioInputErrorsAreClientErrors(t *testing.T) {
