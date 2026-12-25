@@ -192,6 +192,8 @@ func TestOaiResponsesStreamHandlerCompletionLifecycle(t *testing.T) {
 			require.NotNil(t, info.StreamStatus)
 			assert.Equal(t, tc.wantEnd, info.StreamStatus.EndReason)
 			assert.Equal(t, tc.responseStatus, info.StreamStatus.ResponseOutcome())
+			// A stopped stream carries no usage, and billing has to know its prompt is an estimate.
+			assert.Equal(t, tc.responseStatus == "", common.GetContextKeyBool(c, constant.ContextKeyLocalCountTokens))
 			log := service.GenerateTextOtherInfo(c, info, 1, 1, 1, 0, 1, 0, 1).Snapshot()["stream_status"].(map[string]any)
 			assert.Equal(t, tc.wantError, log["status"] == "error")
 			if tc.responseStatus != "" {
