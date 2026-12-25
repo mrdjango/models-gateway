@@ -767,6 +767,15 @@ func sumUsedQuota(logs *gorm.DB, startTimestamp, endTimestamp int64, modelName, 
 	return stat, nil
 }
 
+// MaxRecentPromptTokens returns the largest prompt a token was billed for on a
+// model between two timestamps, 0 when there is none.
+func MaxRecentPromptTokens(tokenId int, modelName string, since, until int64) (tokens int, err error) {
+	err = LOG_DB.Table("logs").Select("COALESCE(max(prompt_tokens), 0)").
+		Where("token_id = ? AND model_name = ? AND type = ? AND created_at BETWEEN ? AND ?", tokenId, modelName, LogTypeConsume, since, until).
+		Scan(&tokens).Error
+	return tokens, err
+}
+
 func SumUsedToken(logType int, startTimestamp int64, endTimestamp int64, modelName string, username string, tokenName string) (token int) {
 	tx := LOG_DB.Table("logs").Select("COALESCE(sum(prompt_tokens), 0) + COALESCE(sum(completion_tokens), 0)")
 	if username != "" {

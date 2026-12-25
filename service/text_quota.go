@@ -401,7 +401,46 @@ func usageSemanticFromUsage(relayInfo *relaycommon.RelayInfo, usage *dto.Usage) 
 	return "openai"
 }
 
+// tchatTokenName is the token the Tchat broker holds for each user. TensorGrid
+// reserves the name, so no API client can carry it.
+const tchatTokenName = "TCHAT"
+
+// stoppedChatCacheWindow is how long a provider can be relied on to keep a
+// prompt cached.
+const stoppedChatCacheWindow = 5 * time.Minute
+
+// stoppedChatLogDelay allows for the previous answer of a chat being logged just
+// after its next request has started.
+const stoppedChatLogDelay = 5 * time.Second
+
+// applyStoppedChatPromptCache bills the prompt of a chat answer its user
+// stopped at the cached rate, as far as the same chat token already paid for a
+// prompt of that size. A stopped stream carries no upstream usage, and the local
+// estimate knows nothing of the provider's cache, so stopping a long chat would
+// otherwise cost several times what letting it finish does.
+//
+// shortcut: compares prompt sizes, not their text, so stopping an unrelated chat
+// of the same size gets the discount too. Compare prefixes if that is abused.
+func applyStoppedChatPromptCache(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, usage *dto.Usage) {
+	if usage == nil || relayInfo.StreamStatus == nil ||
+		relayInfo.StreamStatus.EndReason != relaycommon.StreamEndReasonClientGone ||
+		ctx.GetString("token_name") != tchatTokenName ||
+		!common.GetContextKeyBool(ctx, constant.ContextKeyLocalCountTokens) ||
+		usageSemanticFromUsage(relayInfo, usage) != "openai" ||
+		usage.PromptTokensDetails.CachedTokens > 0 {
+		return
+	}
+	paid, err := model.MaxRecentPromptTokens(relayInfo.TokenId, relayInfo.OriginModelName,
+		relayInfo.StartTime.Add(-stoppedChatCacheWindow).Unix(), relayInfo.StartTime.Add(stoppedChatLogDelay).Unix())
+	if err != nil {
+		logger.LogError(ctx, common.LogText("failed to read recent prompts of a stopped chat: %s", err.Error()))
+		return
+	}
+	usage.PromptTokensDetails.CachedTokens = min(paid, usage.PromptTokens)
+}
+
 func PostTextConsumeQuota(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, usage *dto.Usage, extraContent []*common.Message) {
+	applyStoppedChatPromptCache(ctx, relayInfo, usage)
 	originUsage := usage
 	billingUsage := effectiveBillingUsage(usage)
 	if usage == nil {
