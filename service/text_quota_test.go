@@ -974,6 +974,69 @@ func TestPostTextConsumeQuotaBillsOpenAI12hCacheWrites(t *testing.T) {
 	}
 }
 
+func TestPostTextConsumeQuotaBillsStoppedChatPromptAsCached(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	const userID, channelID, tokenID = 64, 64, 64
+	// $14 input, $1.40 cached and $52.50 output per 1M tokens, the gpt-6-astra long-context tier.
+	const expr = `tier("long_context", p * 14 + c * 52.5 + cr * 1.4)`
+	for _, tc := range []struct {
+		name       string
+		tokenName  string
+		endReason  relaycommon.StreamEndReason
+		paidPrompt int
+		paidAgo    time.Duration
+		wantCached int
+		wantQuota  int
+	}{
+		{"earlier turn paid for most of it", "TCHAT", relaycommon.StreamEndReasonClientGone, 450_000, 7 * time.Minute, 450_000, 420_000},
+		{"larger earlier prompt", "TCHAT", relaycommon.StreamEndReasonClientGone, 900_000, 7 * time.Minute, 465_000, 325_500},
+		{"first turn", "TCHAT", relaycommon.StreamEndReasonClientGone, 0, 0, 0, 3_255_000},
+		{"another chat answered meanwhile", "TCHAT", relaycommon.StreamEndReasonClientGone, 450_000, 2 * time.Minute, 0, 3_255_000},
+		{"cache expired", "TCHAT", relaycommon.StreamEndReasonClientGone, 450_000, 12 * time.Minute, 0, 3_255_000},
+		{"API client", "my-key", relaycommon.StreamEndReasonClientGone, 450_000, 7 * time.Minute, 0, 3_255_000},
+		{"answer finished", "TCHAT", relaycommon.StreamEndReasonDone, 450_000, 7 * time.Minute, 0, 3_255_000},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			truncate(t)
+			seedUser(t, userID, 10_000_000)
+			seedChannel(t, channelID)
+			if tc.paidPrompt > 0 {
+				require.NoError(t, model.LOG_DB.Create(&model.Log{
+					UserId: userID, TokenId: tokenID, ModelName: "gpt-6-astra", Type: model.LogTypeConsume,
+					PromptTokens: tc.paidPrompt, CreatedAt: time.Now().Add(-tc.paidAgo).Unix(),
+				}).Error)
+			}
+			ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
+			ctx.Request = httptest.NewRequest("POST", "/v1/chat/completions", nil)
+			ctx.Set("token_name", tc.tokenName)
+			status := relaycommon.NewStreamStatus()
+			status.SetEndReason(tc.endReason, nil)
+			info := &relaycommon.RelayInfo{
+				UserId:                userID,
+				TokenId:               tokenID,
+				OriginModelName:       "gpt-6-astra",
+				UsingGroup:            "default",
+				StartTime:             time.Now().Add(-6 * time.Minute),
+				RelayFormat:           types.RelayFormatOpenAI,
+				StreamStatus:          status,
+				ChannelMeta:           &relaycommon.ChannelMeta{ChannelId: channelID, UpstreamModelName: "gpt-6-astra"},
+				PriceData:             hosttypes.PriceData{GroupRatioInfo: hosttypes.GroupRatioInfo{GroupRatio: 1}},
+				TieredBillingSnapshot: makeSnapshot(expr, 1, 0, 0),
+			}
+
+			PostTextConsumeQuota(ctx, info, ResponseText2Usage(ctx, "", "gpt-6-astra", 465_000), nil)
+
+			log := getLastLog(t)
+			require.NotNil(t, log)
+			assert.Equal(t, 465_000, log.PromptTokens)
+			assert.Equal(t, tc.wantQuota, log.Quota)
+			var other map[string]any
+			require.NoError(t, common.UnmarshalJsonStr(log.Other, &other))
+			assert.Equal(t, float64(tc.wantCached), other["cache_tokens"])
+		})
+	}
+}
+
 func TestCalculateTextQuotaSummarySeparatesOpenRouterCacheReadFromPromptBilling(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	w := httptest.NewRecorder()
